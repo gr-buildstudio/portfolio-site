@@ -154,8 +154,8 @@ function init() {
   L.talk = { s: "Let's talk", y: 560, font: sg(700, 180) };
   L.talk.w = measure(L.talk.s, L.talk.font);
   L.name2 = { s: 'Gadi Rapaport / GR Build Studio', y: 660, font: sg(500, 44) };
-  L.url = { s: 'gad-rapaport.github.io/portfolio-site', y: 752, font: jb(700, 30) };
-  L.ig = { s: 'instagram @gr.buildstudio   github gad-rapaport', y: 828, font: jb(400, 24) };
+  L.url = { s: 'gr-buildstudio.github.io/portfolio-site', y: 752, font: jb(700, 30) };
+  L.ig = { s: 'instagram @gr.buildstudio   github gr-buildstudio', y: 828, font: jb(400, 24) };
 
   // Where the dot lands on each kick: [x, y of the dot centre, radius, height of the hop that arrives here].
   const R = [];
@@ -278,7 +278,7 @@ function drawCard(p, i, t, t0) {
   // Browser bar.
   ctx.fillStyle = C.ink2; ctx.fillRect(0, -40, c.w, 40);
   [C.red, C.dim, C.dim].forEach((col, k) => { ctx.fillStyle = col; ctx.fillRect(16 + k * 20, -26, 11, 11); });
-  text(`gad-rapaport.github.io/portfolio-site/#${p.name.toLowerCase()}`, 92, -14, jb(400, 17), C.muted);
+  text(`gr-buildstudio.github.io/portfolio-site/#${p.name.toLowerCase()}`, 92, -14, jb(400, 17), C.muted);
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, c.w, c.h); ctx.clip();
   if (p.img && IMG[p.img]) {
     const im = IMG[p.img], sc = c.w / im.width;
