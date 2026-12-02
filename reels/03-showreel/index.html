@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reel 03 · Showreel</title>
+<!--
+  Reel 03, the GR Build Studio showreel. 15 s, 1920x1080, 60 fps, cut to a real track:
+  "Cut and Dry" by Kevin MacLeod (incompetech.com), CC BY 4.0, excerpt 2:18.24 to 2:33.24 (track.wav).
+  beats.json holds the measured attack time of every kick in that excerpt (31 of them, the drop is kick 6).
+  One lime dot bounces through the film and LANDS on every kick: each landing is the hit, and whatever
+  appears on screen appears on that landing. It is the only round shape in the film.
+  Every frame is a pure function of time: window.seek(t).
+-->
+<style>
+@font-face { font-family: SG; font-weight: 500; src: url(fonts/space-grotesk-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: SG; font-weight: 700; src: url(fonts/space-grotesk-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: JB; font-weight: 400; src: url(fonts/jetbrains-mono-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: JB; font-weight: 700; src: url(fonts/jetbrains-mono-latin-700-normal.woff2) format('woff2'); }
+html, body { margin: 0; background: #101014; overflow: hidden; }
+canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+window.SIZE = { w: 1920, h: 1080, dur: 15, fps: 60, sub: 4, shutter: 0.5, workers: 4 };
+const W = 1920, H = 1080;
+const C = { ink: '#101014', ink2: '#1a1a20', ink3: '#26262e', line: 'rgba(244,240,232,0.14)', paper: '#f4f0e8', muted: '#aaaab4', dim: '#55555f', lime: '#c8ff31', red: '#ff3b30' };
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+
+// ───────── math ─────────
+const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+const lerp = (a, b, u) => a + (b - a) * u;
+const prog = (t, t0, d) => clamp((t - t0) / d);
+const eOut = (u, k = 7) => { u = clamp(u); return (1 - Math.pow(2, -k * u)) / (1 - Math.pow(2, -k)); };
+const eIn = (u, k = 7) => 1 - eOut(1 - u, k);
+const eBack = (u, s = 2.2) => { u = clamp(u) - 1; return 1 + u * u * ((s + 1) * u + s); };
+const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+// ───────── the beat: measured kick attacks ─────────
+let K = [];           // K[n] = time of kick n (seconds)
+let HATS = [];
+const kickIndex = (t) => { let n = -1; for (let i = 0; i < K.length; i++) if (t >= K[i]) n = i; return n; };
+const since = (t, n) => t - K[n];
+const hit = (t, n, tau = 0.09) => (t >= K[n] ? Math.exp(-(t - K[n]) / tau) : 0);
+function lastHit(t, tau = 0.09) { const n = kickIndex(t); return n < 0 ? 0 : hit(t, n, tau) * (n === 6 || n === 26 ? 1.8 : 1); }
+function hatEnv(t) { let v = 0; for (const h of HATS) { const d = t - h; if (d >= 0 && d < 0.15) v = Math.max(v, Math.exp(-d / 0.04)); } return v; }
+
+// ───────── text ─────────
+const sg = (w, px) => `${w} ${px}px SG`;
+const jb = (w, px) => `${w} ${px}px JB`;
+function measure(s, font) { ctx.font = font; return ctx.measureText(s).width; }
+function text(s, x, y, font, color, align = 'left', alpha = 1) {
+  if (alpha <= 0.002 || !s) return;
+  ctx.save(); ctx.globalAlpha *= alpha; ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'alphabetic'; ctx.fillText(s, x, y); ctx.restore();
+}
+// A word that lands with the kick: it is there on the hit frame, punched in and settling.
+function slam(s, x, y, font, color, t, t0, size, align = 'left') {
+  if (t < t0) return;
+  // Scaled about its right end, where the dot lands, so the word never grows into the dot.
+  const d = t - t0, s1 = 1 + 0.07 * Math.exp(-d / 0.05), dy = -size * 0.18 * Math.exp(-d / 0.04);
+  const w = measure(s, font), ax = align === 'left' ? x + w : align === 'center' ? x + w / 2 : x;
+  ctx.save(); ctx.translate(ax, y - size * 0.35 + dy); ctx.scale(s1, s1); ctx.translate(-ax, -(y - size * 0.35));
+  text(s, x, y, font, color, align);
+  ctx.restore();
+}
+const typed = (s, t, t0, cps = 70) => { const n = Math.floor((t - t0) * cps); return n <= 0 ? '' : s.slice(0, n); };
+function wrap(s, font, maxW) {
+  const words = s.split(' '), lines = []; let cur = '';
+  for (const w of words) { const nx = cur ? cur + ' ' + w : w; if (measure(nx, font) > maxW && cur) { lines.push(cur); cur = w; } else cur = nx; }
+  if (cur) lines.push(cur); return lines;
+}
+
+// ───────── the GR logo, from public/favicon.svg ─────────
+const LOGO_PAPER = ['M120 0H372L282 90H127A36 36 0 0 0 91 126V283A36 36 0 0 0 127 319H261V250H153V163H357V408H120A120 120 0 0 1 0 288V120A120 120 0 0 1 120 0Z', 'M401 0H577A125 125 0 0 1 577 250H484L397 163H575A36.5 36.5 0 0 0 575 90H311Z', 'M392 186L489 283V408H392Z'].map((d) => new Path2D(d));
+const LOGO_LIME = new Path2D('M502 271H614L741 408H629Z');
+const LOGO_W = 741, LOGO_H = 408;
+// Pieces converge so the logo is whole exactly on the kick at t0.
+function logo(cx, cy, s, t, t0, alpha = 1) {
+  if (t < t0 - 0.3 || alpha <= 0) return;
+  const pre = eIn(prog(t, t0 - 0.3, 0.3), 3), post = t >= t0 ? 1 + 0.1 * Math.exp(-(t - t0) / 0.06) : 1;
+  const dirs = [[-1, -0.4], [1, -0.6], [0.3, 1], [1.2, 0.8]];
+  ctx.save(); ctx.globalAlpha *= alpha * clamp(pre * 3);
+  ctx.translate(cx, cy); ctx.scale(s * post, s * post); ctx.translate(-LOGO_W / 2, -LOGO_H / 2);
+  [...LOGO_PAPER, LOGO_LIME].forEach((p, i) => {
+    const off = (1 - pre) * 900;
+    ctx.save(); ctx.translate(dirs[i][0] * off, dirs[i][1] * off); ctx.rotate((1 - pre) * (i - 1.5) * 0.5);
+    ctx.fillStyle = i === 3 ? C.lime : C.paper; ctx.fill(p); ctx.restore();
+  });
+  ctx.restore();
+}
+
+// ───────── content ─────────
+const PROJECTS = [
+  { name: 'DevMarshal', spec: 'AI tooling / orchestration', metric: '213 real events', tag: 'Codex and Claude Code, working as one engineering team on your repository', stack: ['Python', 'FastAPI', 'asyncio', 'React', 'SSE'], img: null },
+  { name: 'Slotkeeper', spec: 'Backend', metric: '30 requests → 1 booking', tag: 'Booking where two people can never hold the same slot', stack: ['TypeScript', 'Fastify', 'PostgreSQL', 'Playwright'], img: 'slotkeeper/booking-dialog.webp' },
+  { name: 'Planwright', spec: 'Frontend', metric: '117 KB, works offline', tag: 'Branch a budget into what-if scenarios, entirely in the browser', stack: ['React', 'TypeScript', 'Zod', 'Service worker'], img: 'planwright/plan-branch.webp' },
+  { name: 'Signalpost', spec: 'DevOps / network security', metric: '0 redirects followed', tag: 'Uptime monitoring that cannot be turned into an SSRF tool', stack: ['Fastify', 'SQLite WAL', 'Prometheus', 'Docker'], img: 'signalpost/status-outage.webp' },
+  { name: 'Fieldline', spec: 'Full stack', metric: '409 instead of overwrite', tag: 'Field work for a maintenance team, roles enforced on the server', stack: ['TypeScript', 'PostgreSQL', 'React', 'Docker'], img: 'fieldline/requests.webp' },
+  { name: 'Airwise', spec: 'Integrations / data', metric: '1 request, 10 cities', tag: 'Air quality across ten cities, honest when the provider is down', stack: ['Python', 'FastAPI', 'SVG', 'Docker'], img: 'airwise/daily-aqi.webp' },
+];
+const MISSION = [
+  ['MISSION_CREATED', 'M-2026-001: three features, three tasks'],
+  ['WORKTREE_CREATED', 'your checkout is not touched'],
+  ['AGENT_STARTED', 'codex → planner'],
+  ['TASK_CREATED', 'LEDGER-001: category totals'],
+  ['AGENT_STARTED', 'claude → implementer'],
+  ['TESTS_FAILED', 'exit 1: 1 failed, fixed in the loop'],
+  ['TESTS_PASSED', 'exit 0: ran, not claimed'],
+  ['CHECKPOINT', 'one approved task, one commit'],
+];
+const STEPS = ['spec', 'plan', 'small change', 'diff review', 'tests', 'record'];
+const IMG = {};
+
+// ───────── layout and the landing map ─────────
+const L = {};
+const HK = { x: 150, size: 118, ys: [310, 450, 590, 730] };
+function init() {
+  const f = sg(700, HK.size), sp = measure(' ', f);
+  const w = (s) => measure(s, f);
+  // Hook: the site's hero line, one word per kick.
+  L.hook = [
+    { s: 'Working', x: HK.x, y: HK.ys[0], c: C.paper },
+    { s: 'products', x: HK.x + w('Working') + sp, y: HK.ys[0], c: C.paper },
+    { s: 'Real', x: HK.x, y: HK.ys[1], c: C.paper },
+    { s: 'tests', x: HK.x + w('Real') + sp, y: HK.ys[1], c: C.paper },
+    { s: 'A team of AI agents', x: HK.x, y: HK.ys[2], c: C.muted },
+    { s: 'I direct', x: HK.x, y: HK.ys[3], c: C.lime },
+  ];
+  L.hook.forEach((h) => (h.end = h.x + w(h.s)));
+  // Logo block.
+  L.logo = { cx: 960, cy: 380, s: 0.78 };
+  L.studio = { s: 'GR BUILD STUDIO', y: 690, font: sg(700, 66), track: 14 };
+  L.studio.w = [...L.studio.s].reduce((a, ch) => a + measure(ch, L.studio.font) + L.studio.track, -L.studio.track);
+  L.who = { s: 'Gadi Rapaport / full-stack developer', y: 770, font: sg(500, 40) };
+  L.stack = { s: 'React / TypeScript / Python / AI agents', y: 832, font: jb(400, 26) };
+  // Projects.
+  L.card = { x: 110, y: 200, w: 900, h: 562 };
+  L.rx = 1090;
+  L.proj = PROJECTS.map((p) => ({
+    nameEnd: L.rx + measure(p.name, sg(700, 104)),
+    metricEnd: L.rx + measure(p.metric, sg(700, 54)),
+    tag: wrap(p.tag, jb(400, 22), 720),
+  }));
+  // Process.
+  L.p1 = { s: 'AI writes code', y: 400, font: sg(700, 132) };
+  L.p2 = { s: 'Evidence decides', y: 560, font: sg(700, 132) };
+  ctx.font = jb(400, 26);
+  let cx = 150; L.chips = STEPS.map((s) => { const cw = measure(s, jb(400, 26)) + 44; const c = { s, x: cx, w: cw }; cx += cw + 18; return c; });
+  L.chipY = 690; L.chipH = 58;
+  L.rule = { s: 'tests passed only if I ran them', y: 860, font: jb(700, 36) };
+  // Outro.
+  L.talk = { s: "Let's talk", y: 560, font: sg(700, 180) };
+  L.talk.w = measure(L.talk.s, L.talk.font);
+  L.name2 = { s: 'Gadi Rapaport / GR Build Studio', y: 660, font: sg(500, 44) };
+  L.url = { s: 'gad-rapaport.github.io/portfolio-site', y: 752, font: jb(700, 30) };
+  L.ig = { s: 'instagram @gr.buildstudio   github gad-rapaport', y: 828, font: jb(400, 24) };
+
+  // Where the dot lands on each kick: [x, y of the dot centre, radius, height of the hop that arrives here].
+  const R = [];
+  const on = (x, baseline, r, h, gap = 22) => [x + gap + r, baseline - r, r, h];
+  const r0 = 15;
+  L.hook.forEach((hw, i) => R.push(on(hw.end, hw.y, r0, [0, 120, 150, 110, 160, 150][i])));
+  // Kick 6, the drop: onto the top bar of the logo, from high above.
+  const ls = L.logo.s, lx = (x) => L.logo.cx + (x - LOGO_W / 2) * ls, ly = (y) => L.logo.cy + (y - LOGO_H / 2) * ls;
+  R.push([lx(240), ly(0) - 22, 22, 420]);
+  const cEnd = (o) => W / 2 + measure(o.s, o.font) / 2;
+  R.push(on(W / 2 + L.studio.w / 2, L.studio.y, 18, 160));
+  R.push(on(cEnd(L.who), L.who.y, 15, 110));
+  R.push(on(cEnd(L.stack), L.stack.y, 13, 90));
+  // Kicks 10..21: two per project, the name then the metric.
+  L.proj.forEach((p, i) => { R.push(on(p.nameEnd, 410, 18, i === 0 ? 240 : 170)); R.push(on(p.metricEnd, 610, 15, 120)); });
+  // Kicks 22..25.
+  R.push(on(150 + measure(L.p1.s, L.p1.font), L.p1.y, 20, 220));
+  R.push(on(150 + measure(L.p2.s, L.p2.font), L.p2.y, 20, 130));
+  const tc = L.chips[4]; R.push([tc.x + tc.w / 2, L.chipY - 18, 18, 160]);
+  R.push(on(150 + measure(L.rule.s, L.rule.font), L.rule.y, 14, 140));
+  // Kicks 26..30: the outro. The dot is the period of "Let's talk", visits each line and comes home.
+  const talkDot = on(W / 2 + L.talk.w / 2 - 30, L.talk.y, 26, 360);
+  R.push(talkDot);
+  R.push(on(cEnd(L.name2), L.name2.y, 15, 110));
+  R.push(on(cEnd(L.url), L.url.y, 14, 90, 52));
+  R.push(on(cEnd(L.ig), L.ig.y, 12, 80));
+  R.push([talkDot[0], talkDot[1], 26, 190]);
+  L.land = R;
+}
+
+// ───────── the dot ─────────
+// Between two kicks it flies a parabola (constant gravity), so it always touches down ON the kick.
+function dotAt(t) {
+  const R = L.land, n = kickIndex(t);
+  if (n < 0) { const [x, y, r] = R[0]; return { x, y: y - 600 * (K[0] - t) * 4, r, vy: 2400 }; }
+  if (n >= R.length - 1) { const [x, y, r] = R[R.length - 1]; return { x, y, r, vy: 0 }; }
+  const a = R[n], b = R[n + 1], T = K[n + 1] - K[n], u = (t - K[n]) / T, h = b[3];
+  const x = lerp(a[0], b[0], u), y = lerp(a[1], b[1], u) - 4 * h * u * (1 - u);
+  const vy = ((b[1] - a[1]) - 4 * h * (1 - 2 * u)) / T;
+  return { x, y, r: lerp(a[2], b[2], u), vy };
+}
+function drawDot(t) {
+  const n = kickIndex(t), d = dotAt(t);
+  // Squash on touchdown, stretch with speed.
+  const imp = n >= 0 ? Math.exp(-since(t, n) / 0.05) : 0;
+  const stretch = clamp(Math.abs(d.vy) / 5200, 0, 0.3);
+  const sy = (1 + stretch) * (1 - 0.42 * imp), sx = 1 / Math.sqrt(sy) * (1 + 0.25 * imp);
+  const pump = 1 + 0.08 * lastHit(t, 0.08);
+  // Glow.
+  const g = ctx.createRadialGradient(d.x, d.y, 0, d.x, d.y, d.r * 4.5);
+  g.addColorStop(0, `rgba(200,255,49,${0.28 + 0.4 * imp})`); g.addColorStop(1, 'rgba(200,255,49,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(d.x, d.y, d.r * 4.5, 0, 7); ctx.fill();
+  // Body, anchored at the bottom so the squash sits on the ground.
+  ctx.save(); ctx.translate(d.x, d.y + d.r); ctx.scale(sx * pump, sy * pump); ctx.translate(0, -d.r);
+  ctx.fillStyle = C.lime; ctx.beginPath(); ctx.arc(0, 0, d.r, 0, 7); ctx.fill();
+  ctx.restore();
+}
+// The touchdown: a ground line and square sparks, never another round shape.
+function drawImpacts(t) {
+  const n = kickIndex(t);
+  for (let k = Math.max(0, n - 1); k <= n; k++) {
+    const age = since(t, k); if (age < 0 || age > 0.45) continue;
+    const [x, y, r] = L.land[k], big = k === 6 || k === 26 ? 2.2 : 1, gy = y + r + 3;
+    const u = eOut(age / 0.3, 5), a = 1 - age / 0.45;
+    ctx.strokeStyle = C.lime; ctx.globalAlpha = a * 0.9; ctx.lineWidth = 3 * big * a + 0.5;
+    ctx.beginPath(); ctx.moveTo(x - (r + 90 * big) * u, gy); ctx.lineTo(x + (r + 90 * big) * u, gy); ctx.stroke();
+    // The two big landings also crack a line across the whole frame.
+    if (big > 1) { ctx.globalAlpha = a * 0.5; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - W * u, gy); ctx.lineTo(x + W * u, gy); ctx.stroke(); }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ───────── background ─────────
+function background(t) {
+  ctx.fillStyle = C.ink; ctx.fillRect(0, 0, W, H);
+  const k = lastHit(t, 0.12);
+  ctx.strokeStyle = `rgba(244,240,232,${0.035 + 0.03 * k})`; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 0; x <= W; x += 80) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); }
+  for (let y = 40; y <= H; y += 80) { ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); }
+  ctx.stroke();
+}
+
+// ───────── scenes ─────────
+// Anything leaving a scene falls with gravity while the dot is in the air.
+function fall(t, t0, i = 0) { const d = Math.max(0, t - t0 - i * 0.025); return 2600 * d * d; }
+
+function sceneHook(t) {
+  if (t >= K[6]) return;
+  L.hook.forEach((h, i) => {
+    const dy = fall(t, K[5] + 0.12, 5 - Math.min(i, 4) * 1.2);
+    ctx.save(); ctx.translate(0, dy); ctx.globalAlpha = clamp(1 - dy / 900);
+    slam(h.s, h.x, h.y, sg(700, HK.size), h.c, t, K[i], HK.size);
+    ctx.restore();
+  });
+  text('GR BUILD STUDIO / SHOWREEL 2026', HK.x, 190, jb(400, 24), C.dim, 'left', 1 - prog(t, K[5], 0.3));
+}
+
+function sceneLogo(t) {
+  if (t < K[6] - 0.3 || t >= K[10]) return;
+  const out = K[10] - 0.2, dy = (i) => fall(t, out, i);
+  ctx.save(); ctx.translate(0, dy(0)); logo(L.logo.cx, L.logo.cy, L.logo.s, t, K[6]); ctx.restore();
+  // GR BUILD STUDIO, tracked out.
+  if (t >= K[7]) {
+    ctx.save(); ctx.translate(0, dy(1));
+    const S = L.studio, d = t - K[7], s1 = 1 + 0.16 * Math.exp(-d / 0.05);
+    ctx.translate(W / 2, S.y - 24); ctx.scale(s1, s1); ctx.translate(-W / 2, -(S.y - 24));
+    let x = W / 2 - S.w / 2; ctx.font = S.font; ctx.fillStyle = C.paper;
+    for (const ch of S.s) { ctx.fillText(ch, x, S.y); x += ctx.measureText(ch).width + S.track; }
+    ctx.restore();
+  }
+  ctx.save(); ctx.translate(0, dy(2)); slam(L.who.s, W / 2, L.who.y, L.who.font, C.muted, t, K[8], 40, 'center'); ctx.restore();
+  ctx.save(); ctx.translate(0, dy(3)); slam(L.stack.s, W / 2, L.stack.y, L.stack.font, C.lime, t, K[9], 26, 'center'); ctx.restore();
+}
+
+function drawCard(p, i, t, t0) {
+  const c = L.card, d = t - t0, s = 1 + 0.07 * Math.exp(-d / 0.06), dy = -40 * Math.exp(-d / 0.05);
+  ctx.save();
+  ctx.translate(c.x + c.w / 2, c.y + c.h / 2 + dy); ctx.scale(s, s); ctx.rotate(-0.012 * Math.exp(-d / 0.1)); ctx.translate(-c.w / 2, -c.h / 2);
+  // Browser bar.
+  ctx.fillStyle = C.ink2; ctx.fillRect(0, -40, c.w, 40);
+  [C.red, C.dim, C.dim].forEach((col, k) => { ctx.fillStyle = col; ctx.fillRect(16 + k * 20, -26, 11, 11); });
+  text(`gad-rapaport.github.io/portfolio-site/#${p.name.toLowerCase()}`, 92, -14, jb(400, 17), C.muted);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, c.w, c.h); ctx.clip();
+  if (p.img && IMG[p.img]) {
+    const im = IMG[p.img], sc = c.w / im.width;
+    // Slow push while it is on screen.
+    const z = 1 + 0.04 * clamp(d / 1);
+    ctx.translate(c.w / 2, 0); ctx.scale(z, z); ctx.translate(-c.w / 2, 0);
+    ctx.drawImage(im, 0, 0, im.width, Math.min(im.height, c.h / sc), 0, 0, c.w, Math.min(im.height * sc, c.h));
+  } else {
+    // DevMarshal: the real mission log, typing on the sixteenths.
+    ctx.fillStyle = '#0b0b0e'; ctx.fillRect(0, 0, c.w, c.h);
+    text('$ devmarshal mission run M-2026-001', 36, 60, jb(700, 22), C.paper);
+    MISSION.forEach(([ty, s], k) => {
+      const tk = t0 + k * 0.06;
+      if (t < tk) return;
+      const y = 120 + k * 54, col = ty.includes('FAILED') ? C.red : ty.includes('PASSED') || ty === 'CHECKPOINT' ? C.lime : C.muted;
+      text(String(9 + k * 5).padStart(3, '0'), 36, y, jb(400, 19), C.dim);
+      text(ty, 96, y, jb(700, 19), col);
+      text(typed(s, t, tk, 160), 340, y, jb(400, 19), C.paper);
+    });
+  }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(200,255,49,0.55)'; ctx.lineWidth = 2; ctx.strokeRect(0, -40, c.w, c.h + 40);
+  ctx.restore();
+}
+
+function sceneProjects(t) {
+  if (t < K[10] || t >= K[22]) return;
+  const i = clamp(Math.floor((kickIndex(t) - 10) / 2), 0, 5), p = PROJECTS[i], lp = L.proj[i], tA = K[10 + i * 2], tB = K[11 + i * 2];
+  // The project leaves in the last moment before the next landing: a fast slide, so the cut lands on the kick.
+  const tNext = K[12 + i * 2], ex = eIn(prog(t, tNext - 0.12, 0.12), 3);
+  ctx.save(); ctx.translate(-ex * 260, 0); ctx.globalAlpha = 1 - ex * 0.85;
+  if (i === 5) { ctx.translate(ex * 260, fall(t, K[22] - 0.25)); }
+  drawCard(p, i, t, tA);
+  const rx = L.rx;
+  text(`0${i + 1} / 06`, rx, 300, jb(400, 24), C.muted);
+  slam(p.name, rx, 410, sg(700, 104), C.paper, t, tA, 104);
+  text(p.spec, rx, 470, jb(700, 24), C.lime, 'left', eOut(prog(t, tA, 0.15)));
+  slam(p.metric, rx, 610, sg(700, 54), C.paper, t, tB, 54);
+  lp.tag.forEach((ln, k) => text(ln, rx, 668 + k * 32, jb(400, 22), C.muted, 'left', eOut(prog(t, tB + 0.04 * k, 0.18))));
+  let cx = rx;
+  p.stack.forEach((s, k) => {
+    const a = eOut(prog(t, tB + 0.1 + k * 0.04, 0.12)), w = measure(s, jb(400, 19)) + 28;
+    ctx.globalAlpha = a * (1 - ex * 0.85); ctx.strokeStyle = C.line; ctx.lineWidth = 1.5; ctx.strokeRect(cx, 752, w, 38);
+    text(s, cx + 14, 777, jb(400, 19), C.paper, 'left', 1); cx += w + 10;
+  });
+  ctx.restore();
+  // Progress: six squares, the current one lime.
+  for (let k = 0; k < 6; k++) { ctx.fillStyle = k === i ? C.lime : k < i ? C.paper : C.ink3; ctx.fillRect(rx + k * 30, 840 + 40, 18, 6); }
+}
+
+function sceneProcess(t) {
+  if (t < K[22] || t >= K[26]) return;
+  const dy = (i) => fall(t, K[26] - 0.3, i);
+  ctx.save(); ctx.translate(0, dy(0)); slam(L.p1.s, 150, L.p1.y, L.p1.font, C.paper, t, K[22], 132); ctx.restore();
+  ctx.save(); ctx.translate(0, dy(1)); slam(L.p2.s, 150, L.p2.y, L.p2.font, C.lime, t, K[23], 132); ctx.restore();
+  text('how I build', 150, 230, jb(400, 24), C.muted, 'left', eOut(prog(t, K[22], 0.2)));
+  // The six steps arrive as one hit, a rattle of sixteenths; "tests" lights when the dot lands on it.
+  L.chips.forEach((c, k) => {
+    const t0 = K[24] - 0.11 + k * 0.022;
+    if (t < t0) return;
+    const d = t - t0, a = eOut(d / 0.1), tests = k === 4 && t >= K[24];
+    ctx.save(); ctx.translate(0, dy(2) + (1 - a) * -30); ctx.globalAlpha = a;
+    ctx.fillStyle = tests ? C.lime : C.ink2; ctx.fillRect(c.x, L.chipY, c.w, L.chipH);
+    ctx.strokeStyle = tests ? C.lime : C.line; ctx.lineWidth = 1.5; ctx.strokeRect(c.x, L.chipY, c.w, L.chipH);
+    text(c.s, c.x + 22, L.chipY + 38, jb(400, 26), tests ? C.ink : C.paper);
+    if (k < 5) text('→', c.x + c.w + 1, L.chipY + 36, jb(400, 16), C.dim);
+    ctx.restore();
+  });
+  ctx.save(); ctx.translate(0, dy(3)); slam(L.rule.s, 150, L.rule.y, L.rule.font, C.paper, t, K[25], 36); ctx.restore();
+  text('the rule I give every agent', 150, L.rule.y - 56, jb(400, 22), C.muted, 'left', eOut(prog(t, K[25], 0.2)) * (1 - prog(t, K[26] - 0.3, 0.2)));
+}
+
+function sceneOutro(t) {
+  if (t < K[26] - 0.3) return;
+  logo(W / 2, 270, 0.26, t, K[26]);
+  slam(L.talk.s, W / 2 - 30, L.talk.y, L.talk.font, C.paper, t, K[26], 180, 'center');
+  slam(L.name2.s, W / 2, L.name2.y, L.name2.font, C.muted, t, K[27], 44, 'center');
+  if (t >= K[28]) {
+    const w = measure(L.url.s, L.url.font), a = eOut(prog(t, K[28], 0.15));
+    ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = C.lime; ctx.lineWidth = 2;
+    ctx.strokeRect(W / 2 - w / 2 - 28, L.url.y - 44, w + 56, 64); ctx.restore();
+    slam(L.url.s, W / 2, L.url.y, L.url.font, C.lime, t, K[28], 30, 'center');
+  }
+  slam(L.ig.s, W / 2, L.ig.y, L.ig.font, C.muted, t, K[29], 24, 'center');
+}
+
+// ───────── HUD ─────────
+const LABELS = [[0, 'hook'], [6, 'studio'], [10, 'builds'], [22, 'process'], [26, 'contact']];
+function hud(t) {
+  ctx.save();
+  ctx.strokeStyle = C.dim; ctx.lineWidth = 2;
+  const m = 40, l = 24;
+  [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]].forEach(([x, y, sx, sy]) => { ctx.beginPath(); ctx.moveTo(x, y + sy * l); ctx.lineTo(x, y); ctx.lineTo(x + sx * l, y); ctx.stroke(); });
+  text('GR BUILD STUDIO', 80, 76, jb(700, 17), C.muted);
+  text('121.9 BPM / CUT AND DRY / K. MACLEOD', W - 80, 76, jb(400, 17), C.dim, 'right');
+  const fr = Math.round(t * 60);
+  text(`00:00:${String(Math.floor(t)).padStart(2, '0')}:${String(fr % 60).padStart(2, '0')}`, 80, H - 64, jb(400, 17), C.dim);
+  // One square per kick: the film's 31 landings.
+  const n = kickIndex(t);
+  for (let k = 0; k < 31; k++) { ctx.fillStyle = k === n ? C.lime : k < n ? C.muted : C.ink3; ctx.fillRect(250 + k * 14, H - 77, 9, 9); }
+  let lab = LABELS[0][1]; for (const [k, s] of LABELS) if (n >= k) lab = s;
+  text(`[${String(LABELS.findIndex((x) => x[1] === lab)).padStart(2, '0')}] ${lab}`, W - 80, H - 64, jb(400, 17), C.lime, 'right');
+  ctx.restore();
+}
+
+// ───────── post ─────────
+const bloomA = Object.assign(document.createElement('canvas'), { width: 480, height: 270 });
+const grain = [];
+function makeGrain() {
+  let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 6; k++) {
+    const g = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }), o = g.getContext('2d'), id = o.createImageData(256, 256);
+    for (let i = 0; i < id.data.length; i += 4) { const v = rnd() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; }
+    o.putImageData(id, 0, 0); grain.push(g);
+  }
+}
+function post(t) {
+  const a = bloomA.getContext('2d');
+  a.filter = 'blur(6px)'; a.globalCompositeOperation = 'copy'; a.drawImage(cv, 0, 0, 480, 270);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.32 + 0.22 * lastHit(t, 0.1); ctx.drawImage(bloomA, 0, 0, W, H); ctx.restore();
+  // A flash only on the two big landings.
+  const fl = Math.max(hit(t, 6, 0.06), 0.6 * hit(t, 26, 0.05));
+  if (fl > 0.01) { ctx.fillStyle = `rgba(244,240,232,${fl * 0.75})`; ctx.fillRect(0, 0, W, H); }
+  ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.08;
+  const f = Math.floor(t * 60); ctx.translate(-hash(f) * 256, -hash(f + 1) * 256);
+  ctx.fillStyle = ctx.createPattern(grain[f % grain.length], 'repeat'); ctx.fillRect(0, 0, W + 256, H + 256);
+  ctx.restore();
+  const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.4, W / 2, H / 2, H * 1.05);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.6)');
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+}
+
+// ───────── frame ─────────
+function seek(t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.filter = 'none';
+  background(t);
+  // Every landing kicks the camera down a touch; the two big ones harder.
+  const n = kickIndex(t), k = lastHit(t, 0.06), big = n === 6 || n === 26 ? 1 : 0;
+  const shake = (2 + 10 * big) * k;
+  const sx = (hash(Math.floor(t * 120)) - 0.5) * shake, sy = 4 * k + (hash(Math.floor(t * 120) + 3) - 0.5) * shake;
+  ctx.save();
+  ctx.translate(W / 2 + sx, H / 2 + sy); const z = 1 + 0.008 * k + 0.02 * k * big; ctx.scale(z, z); ctx.translate(-W / 2, -H / 2);
+  sceneHook(t); sceneLogo(t); sceneProjects(t); sceneProcess(t); sceneOutro(t);
+  drawImpacts(t);
+  drawDot(t);
+  ctx.restore();
+  hud(t);
+  post(t);
+}
+window.seek = seek;
+window.ready = (async () => {
+  for (const f of [sg(500, 20), sg(700, 20), jb(400, 20), jb(700, 20)]) await document.fonts.load(f, 'abc→');
+  const b = await (await fetch('beats.json')).json();
+  K = b.beats; HATS = b.hats;
+  await Promise.all(PROJECTS.filter((p) => p.img).map(async (p) => { const im = new Image(); im.src = `../../public/media/${p.img}`; await im.decode(); IMG[p.img] = im; }));
+  init(); makeGrain(); seek(0);
+  return true;
+})();
+window.renderAudio = async () => {
+  const buf = new Uint8Array(await (await fetch('track.wav')).arrayBuffer());
+  let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+// Live preview with sound: open the page, click to play.
+if (!navigator.webdriver) {
+  const audio = new Audio('track.wav');
+  document.addEventListener('click', () => { audio.currentTime = 0; audio.play(); const loop = () => { const t = audio.currentTime; seek(t); if (t < 15) requestAnimationFrame(loop); }; requestAnimationFrame(loop); });
+}
+</script>
+</body>
+</html>

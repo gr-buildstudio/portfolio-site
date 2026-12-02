@@ -192,13 +192,13 @@ const en = {
 
   showreel: {
     eyebrow: 'Showreel · 15 seconds',
-    title: 'One cursor builds the studio.',
-    intro: 'A loop made the way I make everything else: in code. Every frame is a pure function of time in one HTML file, the soundtrack is synthesised with the Web Audio API, and Playwright and ffmpeg render it at 60 fps with motion blur.',
+    title: 'One dot, on every kick.',
+    intro: 'Made the way I make everything else: in code. Every frame is a pure function of time in one HTML file, and the dot lands on each of the 31 kicks measured from the track. Playwright and ffmpeg render it at 60 fps with motion blur. Music: “Cut and Dry” by Kevin MacLeod (incompetech.com), CC BY 4.0.',
     sound: 'Sound on',
     mute: 'Mute',
     play: 'Play',
     pause: 'Pause',
-    label: 'Showreel: a lime cursor multiplies into pixels, becomes the words Working products, Real tests, morphs into a check mark, six project bars in 3D, a dashboard, the DevMarshal agent network and the name Gadi Rapaport.',
+    label: 'Showreel: a lime dot bounces to the beat and lands on every kick. It spells out Working products, Real tests, A team of AI agents, I direct; drops onto the GR logo; visits all six projects with their screenshots and key numbers; then AI writes code, Evidence decides, and Let’s talk.',
   },
 
   creds: {
@@ -474,13 +474,13 @@ const he: Strings = {
 
   showreel: {
     eyebrow: 'שואוריל · 15 שניות',
-    title: 'סמן אחד בונה את הסטודיו.',
-    intro: 'לופ שנבנה כמו כל דבר אחר שאני בונה: בקוד. כל פריים הוא פונקציה טהורה של הזמן בקובץ HTML אחד, הפסקול מסונתז ב־Web Audio API, ו־Playwright ו־ffmpeg מרנדרים אותו ב־60 פריימים לשנייה עם טשטוש תנועה.',
+    title: 'נקודה אחת, על כל קיק.',
+    intro: 'נבנה כמו כל דבר אחר שאני בונה: בקוד. כל פריים הוא פונקציה טהורה של הזמן בקובץ HTML אחד, והנקודה נוחתת על כל אחד מ־31 הקיקים שנמדדו מהטראק. Playwright ו־ffmpeg מרנדרים אותו ב־60 פריימים לשנייה עם טשטוש תנועה. מוזיקה: “Cut and Dry” של Kevin MacLeod ‏(incompetech.com), ברישיון CC BY 4.0.',
     sound: 'הפעלת סאונד',
     mute: 'השתקה',
     play: 'הפעלה',
     pause: 'השהיה',
-    label: 'שואוריל: סמן ירוק מתפצל לפיקסלים, הופך למילים Working products, Real tests, משתנה לסימן וי, לשישה עמודי פרויקטים בתלת־ממד, ללוח בקרה, לרשת הסוכנים של DevMarshal ולשם גדי רפפורט.',
+    label: 'שואוריל: נקודה ירוקה קופצת לקצב ונוחתת על כל קיק. היא כותבת Working products, Real tests, A team of AI agents, I direct, נוחתת על לוגו GR, עוברת על ששת הפרויקטים עם צילומי המסך והמספרים שלהם, ואז AI writes code, Evidence decides ו־Let’s talk.',
   },
 
   creds: {

@@ -144,7 +144,7 @@ export function Marquee() {
   );
 }
 
-// The 15-second showreel (source in showreel/). Plays muted while on screen; never autoplays with reduced motion.
+// The 15-second showreel (source in reels/03-showreel/). Plays muted while on screen; never autoplays with reduced motion.
 export function Showreel() {
   const t = useT();
   const reduced = useReducedMotion();
